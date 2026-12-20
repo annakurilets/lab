@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The singing garland</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#0d0a08}
+body::before{content:"";position:fixed;inset:-80px;background:url(assets/plate.webp) center/cover;filter:blur(48px) brightness(.5) saturate(.8)}
+#stage{position:absolute;left:50%;top:50%;width:1456px;height:816px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;opacity:0;transition:opacity .8s ease;color:#f5ead4;font-family:"Instrument Sans",system-ui,sans-serif}
+#stage.ready{opacity:1}
+#stage>*{position:absolute}
+#plate,#light{left:0;top:0;width:1456px;height:816px;display:block;pointer-events:none}
+
+/* спалах лампочки від дотику й ноти */
+.halo{border-radius:50%;mix-blend-mode:screen;opacity:0;pointer-events:none;will-change:opacity}
+
+/* зони дотику */
+.bulb,#switch{all:unset;position:absolute;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.bulb{border-radius:50%}
+.bulb:focus-visible,#switch:focus-visible{outline:2px solid rgba(245,234,212,.85);outline-offset:4px}
+#switch{border-radius:8px}
+#press{border-radius:50%;background:radial-gradient(closest-side,rgba(12,6,2,.5),rgba(12,6,2,.22) 70%,rgba(12,6,2,0));opacity:0;pointer-events:none;transition:opacity .22s ease}
+#press.down{opacity:1;transition-duration:.04s}
+
+/* підписи */
+.cap{text-shadow:0 1px 10px rgba(10,5,2,.7);pointer-events:none}
+#mode{left:530px;top:698px;font-weight:600;font-size:16px;line-height:20px;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;transition:opacity .22s ease,filter .26s ease,transform .32s cubic-bezier(.2,.7,.2,1)}
+#mode.out{opacity:0;filter:blur(6px);transform:translateY(-6px);transition-duration:.12s}
+#mode.pre{opacity:0;filter:blur(6px);transform:translateY(8px);transition:none}
+#sound{all:unset;position:absolute;left:530px;top:746px;padding:4px 0;cursor:pointer;font:500 14px/20px "Instrument Sans",system-ui,sans-serif;opacity:.78;text-shadow:0 1px 10px rgba(10,5,2,.7)}
+#sound:hover,#sound:focus-visible{opacity:1}
+#ui{right:60px;bottom:44px;text-align:right}
+#ui p{margin:0}
+#ui .title{font-weight:600;font-size:16px;line-height:20px;letter-spacing:.14em;text-transform:uppercase}
+#ui .hint{margin-top:4px;font-weight:500;font-size:14px;line-height:20px;opacity:.78}
+</style>
+</head>
+<body>
+<div id="stage">
+  <img id="plate" src="assets/plate.webp" alt="A string of six frosted bulbs across a window, a snowy garden outside" draggable="false">
+  <canvas id="light" width="1456" height="816"></canvas>
+  <div id="press"></div>
+  <button id="switch" type="button" aria-label="Next light mode"></button>
+  <p id="mode" class="cap" aria-live="polite">Off</p>
+  <button id="sound" type="button" aria-pressed="false">Tap for sound</button>
+  <div id="ui" class="cap"><p class="title">The singing garland</p><p class="hint">Press the switch. Tap a bulb.</p></div>
+</div>
+<script src="assets/garland.js"></script>
+<script>
+(()=>{
+const D=window.GARLAND, W=D.w, H=D.h, N=D.bulbs.length;
+const $=s=>document.querySelector(s);
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const stage=$('#stage'), light=$('#light'), lctx=light.getContext('2d');
+
+/* ---------- режими ---------- */
+const MODES=['Off','Glow','Chase','Blink','Wave','Shchedryk'], SONG=5;
+let mode=0, tm=0, now=0, scale=1;
+const lvl=new Float32Array(N), pulse=new Float32Array(N), hover=new Float32Array(N), drawn=new Float32Array(N).fill(-1);
+function modeLevel(m,i,t){
+  if(m===1) return 1;
+  if(m===2){ const pos=(t*6.5)%(N+2)-1; return Math.pow(Math.max(0,1-Math.abs(i-pos)/1.35),1.6); }     // вогник біжить зліва направо
+  if(m===3) return (i%2===Math.floor(t/.48)%2)?1:.02;                                                    // через одну
+  if(m===4) return .1+.9*Math.pow(.5+.5*Math.sin(2*Math.PI*(t/2.6-i/N)),1.8);                            // хвиля
+  if(m===SONG) return .05;
+  return 0;
+}
+
+/* ---------- шари світла: увімкнений кадр × частка кожної лампочки ---------- */
+const sprites=[], halos=[];
+function buildSprites(lit,masks){
+  for(const m of masks){ const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d');
+    x.drawImage(m,0,0,W,H); x.globalCompositeOperation='source-in'; x.drawImage(lit,0,0,W,H); sprites.push(c); }
+}
+function drawLight(){
+  if(sprites.length<N) return;
+  let same=true; for(let i=0;i<N;i++) if(Math.abs(lvl[i]-drawn[i])>.002){ same=false; break; }
+  if(same) return;
+  lctx.globalCompositeOperation='source-over'; lctx.globalAlpha=1; lctx.clearRect(0,0,W,H);
+  lctx.globalCompositeOperation='lighter';                                     // частки складаються точно: усі разом = увімкнений кадр
+  for(let i=0;i<N;i++){ drawn[i]=lvl[i]; if(lvl[i]<.003) continue; lctx.globalAlpha=lvl[i]; lctx.drawImage(sprites[i],0,0); }
+}
+
+/* ---------- лампочки й пульт ---------- */
+const NOTE=['G','A','B flat','C','D','high G'];
+D.bulbs.forEach((b,i)=>{
+  const h=document.createElement('div'); h.className='halo'; const R=b.r*3.1;
+  Object.assign(h.style,{left:b.x-R+'px',top:b.y-R+'px',width:2*R+'px',height:2*R+'px',background:`radial-gradient(closest-side,${b.color} 0%,${b.color}99 22%,${b.color}33 55%,${b.color}00 100%)`});
+  stage.insertBefore(h,$('#press')); halos.push(h);
+  const el=document.createElement('button'); el.type='button'; el.className='bulb'; el.setAttribute('aria-label',`Bulb ${i+1}, note ${NOTE[i]}`); const r=b.r+6;
+  Object.assign(el.style,{left:b.x-r+'px',top:b.y-r+'px',width:2*r+'px',height:2*r+'px'});
+  el.addEventListener('pointerdown',e=>{ e.preventDefault(); tap(i); });
+  el.addEventListener('click',e=>{ if(e.detail===0) tap(i); });               // з клавіатури
+  el.addEventListener('pointerenter',()=>{ hover[i]=1; }); el.addEventListener('pointerleave',()=>{ hover[i]=0; });
+  stage.insertBefore(el,$('#switch'));
+});
+const sw=$('#switch'), press=$('#press'), modeEl=$('#mode');
+Object.assign(sw.style,{left:D.box.x-6+'px',top:D.box.y-6+'px',width:D.box.w+12+'px',height:D.box.h+12+'px'});
+Object.assign(press.style,{left:D.knob.x-D.knob.r-4+'px',top:D.knob.y-D.knob.r-4+'px',width:2*D.knob.r+8+'px',height:2*D.knob.r+8+'px'});
+function tap(i,vel=1){ pulse[i]=Math.max(pulse[i],vel); snd.note(i,0,vel); }
+let labelT=0;
+function setMode(m){
+  mode=(m+MODES.length)%MODES.length; tm=0; seq=null; visQ.length=0;
+  if(mode===SONG) startSong();
+  clearTimeout(labelT); modeEl.className='cap out';
+  labelT=setTimeout(()=>{ modeEl.textContent=MODES[mode]; modeEl.className='cap pre'; void modeEl.offsetWidth; modeEl.className='cap'; },120);
+}
+function pushSwitch(dir=1){ press.classList.add('down'); setTimeout(()=>press.classList.remove('down'),110); snd.click(); setMode(mode+dir); }
+sw.addEventListener('pointerdown',e=>{ e.preventDefault(); pushSwitch(1); });
+sw.addEventListener('click',e=>{ if(e.detail===0) pushSwitch(1); });
+addEventListener('keydown',e=>{
+  if(e.target&&e.target.tagName==='BUTTON'&&(e.key===' '||e.key==='Enter')) return;
+  if(e.key==='ArrowRight'||e.key===' '){ e.preventDefault(); pushSwitch(1); }
+  else if(e.key==='ArrowLeft'){ e.preventDefault(); pushSwitch(-1); }
+  else if(e.key>='1'&&e.key<=String(N)&&!e.repeat) tap(+e.key-1);
+});
+
+/* ---------- «Щедрик» (М. Леонтович): мотив із чотирьох нот, лампочка = нота ---------- */
+// лампочки зліва направо: соль, ля, сі-бемоль, до, ре, соль октавою вище
+const BAR=1.02;
+function song(){
+  const ev=[]; let t=0;
+  const bar=(notes,len,vel,extra)=>{ const beat=len/3; for(const [b,i] of notes) ev.push({t:t+b*beat,i,v:vel*(b===0?1:.8)}); if(extra) for(const [b,i,v] of extra) ev.push({t:t+b*beat,i,v}); t+=len; };
+  const A=[[0,2],[1,1],[1.5,2],[2,0]], C=[[0,4],[1,3],[1.5,4],[2,2]];
+  for(let k=0;k<4;k++) bar(A,BAR,.55+.07*k);                                   // мотив сам
+  for(let k=0;k<4;k++) bar(A,BAR,.8,[[0,k%2?5:4,.5]]);                         // з верхнім дзвоном
+  for(let k=0;k<4;k++) bar(C,BAR,.9,[[0,0,.55]]);                              // мотив на терцію вище
+  bar(A,BAR,.8,[[0,5,.45]]); bar(A,BAR*1.06,.66); bar(A,BAR*1.16,.52);         // повернення, сповільнення
+  ev.push({t,i:0,v:.7},{t:t+.06,i:4,v:.55},{t:t+.12,i:5,v:.6}); t+=BAR*3.2;    // останній акорд і пауза
+  ev.sort((a,b)=>a.t-b.t); return {ev,len:t};
+}
+let seq=null; const visQ=[];
+function startSong(){ seq=Object.assign(song(),{idx:0,t0:now+.45}); }
+function stepSong(){
+  if(!seq) return;
+  while(seq.idx<seq.ev.length&&seq.t0+seq.ev[seq.idx].t-now<.1){ const e=seq.ev[seq.idx++], at=seq.t0+e.t; snd.note(e.i,at-now,e.v); visQ.push({t:at,i:e.i,v:e.v}); }
+  while(visQ.length&&visQ[0].t<=now){ const e=visQ.shift(); pulse[e.i]=Math.max(pulse[e.i],.45+.55*e.v); }
+  if(seq.idx>=seq.ev.length&&now>seq.t0+seq.len) startSong();
+}
+
+/* ---------- звук: дзвіночки синтезом, без файлів ---------- */
+const snd=(()=>{
+  const SR=48000, VOL=.85, FREQ=[392,440,466.16,523.25,587.33,783.99];
+  const LV={bell:.2,tick:.05,click:.16,wet:.32};
+  const PART=[[1,1,2.3],[2,.3,1.15],[3,.11,.62],[4.2,.06,.34],[5.4,.035,.2]];       // обертон: частота, гучність, тривалість
+  function build(ctx){
+    const comp=ctx.createDynamicsCompressor(); comp.threshold.value=-12; comp.knee.value=10; comp.ratio.value=3; comp.attack.value=.003; comp.release.value=.25;
+    const master=ctx.createGain(); master.gain.value=VOL; comp.connect(master); master.connect(ctx.destination);
+    const irN=Math.floor(SR*2.2), ir=ctx.createBuffer(2,irN,SR);                                 // м'яке відлуння кімнати
+    for(let ch=0;ch<2;ch++){ const d=ir.getChannelData(ch); let lp=0; for(let i=0;i<irN;i++){ const t=i/irN; lp+=((Math.random()*2-1)*Math.pow(1-t,3)-lp)*(.5-.35*t); d[i]=lp; } }
+    const conv=ctx.createConvolver(), send=ctx.createGain(), wet=ctx.createGain(); conv.buffer=ir; wet.gain.value=LV.wet; send.connect(conv); conv.connect(wet); wet.connect(comp);
+    const nb=ctx.createBuffer(1,SR/4,SR), nd=nb.getChannelData(0); for(let i=0;i<nd.length;i++) nd[i]=Math.random()*2-1;
+    return {ctx,comp,master,send,nb};
+  }
+  function bell(g,i,t,vel){ const c=g.ctx, f=FREQ[i], out=c.createGain(); out.gain.value=LV.bell*vel;
+    for(const [k,a,d] of PART){ const o=c.createOscillator(), e=c.createGain(), dur=d*(.75+.25*vel); o.frequency.value=f*k;
+      e.gain.setValueAtTime(.0001,t); e.gain.exponentialRampToValueAtTime(a,t+.004); e.gain.exponentialRampToValueAtTime(.0004,t+dur);
+      o.connect(e); e.connect(out); o.start(t); o.stop(t+dur+.05); }
+    const s=c.createBufferSource(), bp=c.createBiquadFilter(), e=c.createGain(); s.buffer=g.nb; bp.type='bandpass'; bp.frequency.value=5200; bp.Q.value=1.2;    // дотик до скла
+    e.gain.setValueAtTime(LV.tick*vel/LV.bell,t); e.gain.exponentialRampToValueAtTime(.0005,t+.018); s.connect(bp); bp.connect(e); e.connect(out); s.start(t,Math.random()*.2,.03);
+    if(c.createStereoPanner){ const p=c.createStereoPanner(); p.pan.value=-.55+1.1*i/(N-1); out.connect(p); p.connect(g.comp); p.connect(g.send); } else { out.connect(g.comp); out.connect(g.send); } }
+  function clack(g,t){ const c=g.ctx, s=c.createBufferSource(), hp=c.createBiquadFilter(), e=c.createGain(); s.buffer=g.nb; hp.type='highpass'; hp.frequency.value=1800;      // клац перемикача
+    e.gain.setValueAtTime(LV.click,t); e.gain.exponentialRampToValueAtTime(.0005,t+.014); s.connect(hp); hp.connect(e); e.connect(g.comp); s.start(t,Math.random()*.2,.03);
+    const o=c.createOscillator(), a=c.createGain(); o.frequency.setValueAtTime(170,t); o.frequency.exponentialRampToValueAtTime(85,t+.05);
+    a.gain.setValueAtTime(LV.click*1.4,t); a.gain.exponentialRampToValueAtTime(.0005,t+.06); o.connect(a); a.connect(g.comp); o.start(t); o.stop(t+.08); }
+
+  let ac=null,G=null,muted=false; const btn=$('#sound');
+  const label=()=>{ btn.textContent=!ac?'Tap for sound':muted?'Sound off':'Sound on'; btn.setAttribute('aria-pressed',String(!!ac&&!muted)); };
+  function start(){ if(ac) return; const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; ac=new AC(); G=build(ac); label(); }
+  const wake=()=>{ start(); if(ac&&ac.state==='suspended'&&!document.hidden) ac.resume(); };
+  const live=()=>G&&ac.state==='running'&&!muted;
+  function note(i,delay=0,vel=1){ if(live()) bell(G,i,ac.currentTime+Math.max(0,delay)+.005,vel); }
+  function click(){ if(live()) clack(G,ac.currentTime+.005); }
+  addEventListener('pointerdown',e=>{ if(e.target!==btn) wake(); },true);
+  addEventListener('keydown',wake,true);
+  btn.addEventListener('click',()=>{ if(!ac){ wake(); return; } muted=!muted; G.master.gain.setTargetAtTime(muted?0:VOL,ac.currentTime,.05); label(); });
+  document.addEventListener('visibilitychange',()=>{ if(ac) document.hidden?ac.suspend():ac.resume(); });
+  // замір гучності без колонок: рендер у пам'ять
+  async function test(kind='song',lv){ if(lv) Object.assign(LV,lv); const sg=song(), sec=kind==='song'?Math.ceil(sg.len):6, oc=new OfflineAudioContext(2,SR*sec,SR), g=build(oc);
+    if(kind==='song') for(const e of sg.ev) bell(g,e.i,.2+e.t,e.v); else if(kind==='taps') for(let i=0;i<N;i++) bell(g,i,.2+i*.9,1); else { for(let i=0;i<N;i++) bell(g,i,.2,1); clack(g,3); }
+    const b=await oc.startRendering(), L=b.getChannelData(0), R=b.getChannelData(1), win=SR/2, rms=[]; let peak=0;
+    for(let s=0;s+win<=L.length;s+=win){ let e=0; for(let k=s;k<s+win;k++){ e+=L[k]*L[k]+R[k]*R[k]; const p=Math.max(Math.abs(L[k]),Math.abs(R[k])); if(p>peak) peak=p; } rms.push(Math.round(10*Math.log10(e/(2*win)+1e-12))); }
+    return {kind,sec,rmsDb:rms.join(' '),peakDb:+(20*Math.log10(peak+1e-9)).toFixed(1),state:ac?ac.state:'none'}; }
+  return {note,click,test};
+})();
+
+/* ---------- розмір і цикл ---------- */
+function fit(){ scale=Math.min(innerWidth/W,innerHeight/H); stage.style.transform=`translate(-50%,-50%) scale(${scale})`; }
+function tick(dt){
+  now+=dt; tm+=dt; if(mode===SONG) stepSong();
+  for(let i=0;i<N;i++){
+    pulse[i]*=Math.exp(-dt/.42);
+    const target=clamp(Math.max(modeLevel(mode,i,tm),pulse[i],hover[i]*.12),0,1);
+    const tau=target>lvl[i]?.03:(mode===3?.07:.15);                              // нитка розжарюється швидко, гасне повільніше
+    lvl[i]+=(target-lvl[i])*(1-Math.exp(-dt/tau));
+    halos[i].style.opacity=pulse[i]<.01?0:(.55*Math.pow(pulse[i],1.4)).toFixed(3);
+  }
+  drawLight();
+}
+let last=0;
+function frame(ms){ const t=ms/1000, dt=Math.min(.05,t-last||.016); last=t; tick(dt); requestAnimationFrame(frame); }
+// тестовий режим (?debug): прокрутити час уручну, коли вкладка у фоні
+if(location.search.includes('debug')) window.__garland={
+  step(sec){ for(let i=0;i<sec/.016;i++) tick(.016); return {mode:MODES[mode],lvl:Array.from(lvl,v=>+v.toFixed(2)),pulse:Array.from(pulse,v=>+v.toFixed(2)),label:modeEl.textContent}; },
+  mode(i){ setMode(i); }, tap, set(a){ a.forEach((v,i)=>{ lvl[i]=v; }); drawLight(); }, song, audio:(k,lv)=>snd.test(k,lv)
+};
+const img=src=>new Promise((ok,bad)=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=bad; im.src=src; });
+Promise.all([img('assets/lit.webp'),...D.bulbs.map((b,i)=>img(`assets/light-${i+1}.webp`)),Promise.race([$('#plate').decode().catch(()=>{}),new Promise(r=>setTimeout(r,2500))]),
+  Promise.race([document.fonts.load('600 16px "Instrument Sans"').catch(()=>{}),new Promise(r=>setTimeout(r,2500))])]).then(a=>{
+  buildSprites(a[0],a.slice(1,1+N)); fit(); addEventListener('resize',fit);
+  stage.classList.add('ready'); requestAnimationFrame(frame);
+});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A gift for you</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Instrument+Sans:wght@500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#140c06}
+body::before{content:"";position:fixed;inset:-80px;background:url(assets/plate.webp) center/cover;filter:blur(48px) brightness(.45) saturate(.85)}
+#stage{position:absolute;left:50%;top:50%;width:2000px;height:1120px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;opacity:0;transition:opacity .8s ease}
+#stage.ready{opacity:1}
+#stage>*{position:absolute}
+#plate{left:0;top:0;width:2000px;height:1120px;display:block;pointer-events:none}
+
+/* коробка: усі її шари рухаються разом, коли її трусять */
+#box{left:0;top:0;width:2000px;height:1120px;pointer-events:none;will-change:transform}
+#box>*{position:absolute}
+#box img{display:block}
+#ring{transition:opacity .15s ease}
+#ring2{transition:opacity .5s ease}
+#paper{transition:filter .4s ease}
+#paper.torn{filter:drop-shadow(0 5px 5px rgba(40,10,0,.4))}
+#bands{left:0;top:0;width:2000px;height:1120px}
+#bands img,#bow{position:absolute;will-change:transform}
+#bow.fly{filter:drop-shadow(14px 20px 10px rgba(30,8,0,.35))}
+
+/* картка з побажанням */
+#card{left:0;top:0;width:720px;height:424px;transform-origin:0 0;display:flex;align-items:center;justify-content:center;text-align:center;padding:52px 64px}
+#wish{margin:0;color:#35261d;mix-blend-mode:multiply;opacity:.9;transform:rotate(-1.2deg);transition:opacity .28s ease,filter .28s ease;text-wrap:balance}
+#wish.out{opacity:0;filter:blur(8px)}
+
+#rest,#live{left:0;top:0;width:2000px;height:1120px;pointer-events:none}
+#gift{all:unset;position:absolute;cursor:default;-webkit-tap-highlight-color:transparent}
+#gift:focus-visible{outline:3px solid rgba(245,234,212,.9);outline-offset:6px;border-radius:12px}
+
+.cap{color:#f5ead4;font-family:"Instrument Sans",system-ui,sans-serif;text-shadow:0 1px 10px rgba(20,8,2,.7)}
+#ui{left:72px;bottom:60px;pointer-events:none}
+#ui p{margin:0}
+#ui .title{font-weight:600;font-size:22px;letter-spacing:.14em;text-transform:uppercase}
+#ui .hint{margin-top:8px;font-weight:500;font-size:20px;opacity:.78;transition:opacity .25s ease}
+#ui .hint.out{opacity:0}
+#sound{all:unset;color:#f5ead4;text-shadow:0 1px 10px rgba(20,8,2,.7);position:absolute;left:820px;bottom:60px;padding:8px 0;cursor:pointer;font:500 20px "Instrument Sans",system-ui,sans-serif;opacity:.78}
+#sound:hover,#sound:focus-visible{opacity:1}
+</style>
+</head>
+<body>
+<div id="stage">
+  <img id="plate" src="assets/plate.webp" alt="A wrapped gift box with a cream ribbon on a wooden table" draggable="false">
+  <div id="box">
+    <img id="open" src="assets/open.webp" alt="" draggable="false">
+    <div id="card"><p id="wish"></p></div>
+    <img id="ring2" src="assets/ring-off.webp" alt="" draggable="false">
+    <img id="ring" src="assets/ring.webp" alt="" draggable="false">
+    <canvas id="paper"></canvas>
+    <canvas id="rim"></canvas>
+    <div id="bands">
+      <img data-k="band-l" src="assets/band-l.webp" alt="" draggable="false">
+      <img data-k="band-r" src="assets/band-r.webp" alt="" draggable="false">
+      <img data-k="band-t" src="assets/band-t.webp" alt="" draggable="false">
+      <img data-k="band-b" src="assets/band-b.webp" alt="" draggable="false">
+    </div>
+    <img id="bow" src="assets/bow.webp" alt="" draggable="false">
+  </div>
+  <canvas id="rest" width="2000" height="1120"></canvas>
+  <canvas id="live" width="2000" height="1120"></canvas>
+  <button id="gift" type="button" aria-label="Gift box. Press Enter to open it step by step."></button>
+  <div id="ui" class="cap"><p class="title">A gift for you</p><p class="hint" id="hint">Give it a shake. Then pull the bow.</p></div>
+  <button id="sound" class="cap" type="button" aria-pressed="false">Tap for sound</button>
+</div>
+<script src="assets/gift.js"></script>
+<script>
+(()=>{
+const G=window.GIFT, W=G.w, H=G.h, S=G.spr, PB=S['paper-off'];
+const $=s=>document.querySelector(s);
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), lerp=(a,b,t)=>a+(b-a)*t, rnd=(a,b)=>a+Math.random()*(b-a);
+const stage=$('#stage'), box=$('#box'), gift=$('#gift'), paper=$('#paper'), rim=$('#rim'), bow=$('#bow'), ring=$('#ring'), hintEl=$('#hint');
+const bands=[...document.querySelectorAll('#bands img')];
+let scale=1, now=0, state=0;                     // 0 загорнута · .5 стрічка злітає · 1 папір · 1.5 папір сам спадає · 2 відкрита
+function inPoly(x,y,p){ let c=false; for(let i=0,j=p.length-1;i<p.length;j=i++){ const a=p[i],b=p[j]; if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]) c=!c; } return c; }
+const inBow=p=>((p.x-G.bow.x)/G.bow.rx)**2+((p.y-G.bow.y)/G.bow.ry)**2<1;
+const place=(el,m)=>Object.assign(el.style,{left:m.x+'px',top:m.y+'px',width:m.w+'px',height:m.h+'px'});
+
+/* ---------- розкладка шарів ---------- */
+place($('#open'),S.open); place(ring,S.ring); place($('#ring2'),S['ring-off']); place(bow,S.bow);
+bands.forEach(b=>place(b,S[b.dataset.k]));
+$('#bands').style.clipPath='polygon('+G.wrap.map(p=>p[0]+'px '+p[1]+'px').join(',')+')';
+for(const c of [paper,rim]){ place(c,PB); c.width=PB.w; c.height=PB.h; }
+box.style.transformOrigin=G.center[0]+'px '+G.center[1]+'px';
+Object.assign(gift.style,{left:PB.x-30+'px',top:PB.y-30+'px',width:PB.w+60+'px',height:PB.h+60+'px'});
+const pctx=paper.getContext('2d'), rctx=rim.getContext('2d');
+const holes=document.createElement('canvas'); holes.width=PB.w; holes.height=PB.h; const hctx=holes.getContext('2d');
+let paperOn=null, paperOff=null, fade=0, fadeTo=0;
+function drawPaper(){ pctx.globalCompositeOperation='source-over'; pctx.clearRect(0,0,PB.w,PB.h); pctx.globalAlpha=1; pctx.drawImage(paperOff,0,0);
+  if(fade<1){ pctx.globalAlpha=1-fade; pctx.drawImage(paperOn,0,0); pctx.globalAlpha=1; } }
+
+/* ---------- картка: текст лягає на фото з нахилом ---------- */
+function homography(src,dst){                    // 4 точки → matrix3d
+  const A=[],b=[]; for(let i=0;i<4;i++){ const [x,y]=src[i],[u,v]=dst[i]; A.push([x,y,1,0,0,0,-u*x,-u*y]); b.push(u); A.push([0,0,0,x,y,1,-v*x,-v*y]); b.push(v); }
+  for(let i=0;i<8;i++){ let m=i; for(let r=i+1;r<8;r++) if(Math.abs(A[r][i])>Math.abs(A[m][i])) m=r; [A[i],A[m]]=[A[m],A[i]]; [b[i],b[m]]=[b[m],b[i]];
+    for(let r=i+1;r<8;r++){ const f=A[r][i]/A[i][i]; for(let c=i;c<8;c++) A[r][c]-=f*A[i][c]; b[r]-=f*b[i]; } }
+  const h=new Array(8); for(let i=7;i>=0;i--){ let s=b[i]; for(let c=i+1;c<8;c++) s-=A[i][c]*h[c]; h[i]=s/A[i][i]; }
+  return `matrix3d(${h[0]},${h[3]},0,${h[6]},${h[1]},${h[4]},0,${h[7]},0,0,1,0,${h[2]},${h[5]},0,1)`; }
+const CW=720, CH=424, card=$('#card'), wish=$('#wish');
+card.style.transform=homography([[0,0],[CW,0],[CW,CH],[0,CH]],G.card);
+const WISHES=[
+  'May your year be gentle with you and generous with good news.',
+  'Wishing you slow mornings, warm hands and people who stay.',
+  'May the best thing this year be something you never planned.',
+  'More light. More laughter. More second helpings.',
+  'Here’s to a year that keeps its promises to you.',
+  'May your home smell of tangerines and your phone ring with good news.',
+  'Courage for the big things, time for the small ones.',
+  'May everything you’ve been waiting for finally find your address.',
+  'Rest well. The new year needs you at your brightest.',
+  'May you say “finally!” far more often than “someday”.'];
+const FONT={f:'"Caveat",cursive',w:600,max:92,lh:1.05};
+let order=WISHES.map((_,i)=>i).sort(()=>Math.random()-.5), wi=0;
+function fitWish(){ Object.assign(wish.style,{fontFamily:FONT.f,fontWeight:FONT.w,lineHeight:FONT.lh}); let s=FONT.max;
+  do{ wish.style.fontSize=s+'px'; s-=2; } while(wish.offsetHeight>CH-104&&s>24); }
+function showWish(){ wish.textContent=WISHES[order[wi%order.length]]; fitWish(); }
+let wishT=0;
+function nextWish(){ wi++; clearTimeout(wishT); wish.classList.add('out'); snd.tear(.35); wishT=setTimeout(()=>{ showWish(); wish.classList.remove('out'); },260); }
+let hintT=0;
+function setHint(t){ clearTimeout(hintT); hintEl.classList.add('out'); hintT=setTimeout(()=>{ hintEl.textContent=t; hintEl.classList.remove('out'); },250); }
+
+/* ---------- трусити: коробка хитається, всередині торохтить ---------- */
+const sh={x:0,y:0,vx:0,vy:0,lx:0,ly:0,lt:0,dx:0,dy:0,rev:-9,rat:-9};
+function kick(ax,ay,p){ sh.vx+=ax*p*720; sh.vy+=ay*p*380; const t=performance.now()/1000; if(t-sh.rat>.07){ sh.rat=t; snd.rattle(p); } }
+function shakeMove(x,y,t){
+  const dt=t-sh.lt; if(dt<=0||dt>.12){ sh.lx=x; sh.ly=y; sh.lt=t; sh.dx=sh.dy=0; return; }
+  const vx=(x-sh.lx)/dt, vy=(y-sh.ly)/dt; sh.lx=x; sh.ly=y; sh.lt=t;
+  for(const [v,k,ax,ay] of [[vx,'dx',1,0],[vy,'dy',0,1]]){ if(Math.abs(v)<650) continue; const d=Math.sign(v);
+    if(sh[k]&&d!==sh[k]){ if(t-sh.rev<.34) kick(ax*d,ay*d,clamp(Math.abs(v)/2600,.4,1)); sh.rev=t; } sh[k]=d; }
+}
+function stepShake(dt){ const k=260,c=15; sh.vx+=(-k*sh.x-c*sh.vx)*dt; sh.vy+=(-k*sh.y-c*sh.vy)*dt; sh.x+=sh.vx*dt; sh.y+=sh.vy*dt;
+  if(Math.abs(sh.x)+Math.abs(sh.y)+Math.abs(sh.vx)+Math.abs(sh.vy)<.02){ if(box.style.transform) box.style.transform=''; return; }
+  box.style.transform=`translate(${sh.x.toFixed(2)}px,${sh.y.toFixed(2)}px) rotate(${(sh.x*.1).toFixed(3)}deg)`; }
+
+/* ---------- бант: потягнути, і стрічка з'їжджає ---------- */
+let pull=null, pending=null, un=null, wig=-9;
+const SLIDE={'band-l':[-460,0],'band-r':[460,0],'band-t':[0,-190],'band-b':[0,240]};
+function untie(ux,uy){ if(state!==0) return; state=.5; const d=pull?Math.min(70,Math.hypot(pull.dx,pull.dy))*.45:0;
+  un={t:0,ux,uy,ox:ux*d,oy:uy*d,spin:ux>=0?1:-1}; pull=null; pending=null; bow.classList.add('fly'); ring.style.opacity=0; snd.swish(); }
+function stepBow(dt){
+  if(fade!==fadeTo){ fade=Math.min(fadeTo,fade+dt/.16); drawPaper(); }
+  if(state===0){ if(pending&&fade>=1) untie(pending[0],pending[1]);
+    else { let ox=0,oy=0; if(pull&&fade>=1){ const d=Math.hypot(pull.dx,pull.dy)||1, k=Math.min(70,d)*.45/d; ox=pull.dx*k; oy=pull.dy*k; }
+      const w=now-wig, r=w<.8?Math.sin(w*36)*5*Math.exp(-w*6):0; bow.style.transform=(ox||oy||r)?`translate(${ox.toFixed(1)}px,${oy.toFixed(1)}px) rotate(${r.toFixed(2)}deg)`:''; } }
+  if(state===.5){ un.t+=dt; const u=clamp(un.t/.75,0,1), e=u*u, sc=1+.14*Math.sin(Math.PI*Math.min(1,u*1.4));
+    bow.style.transform=`translate(${(un.ox+un.ux*1700*e).toFixed(1)}px,${(un.oy+un.uy*1700*e).toFixed(1)}px) rotate(${(un.spin*55*e).toFixed(1)}deg) scale(${sc.toFixed(3)})`;
+    const ub=clamp(un.t/.5,0,1), eb=ub*ub; for(const b of bands){ const s=SLIDE[b.dataset.k]; b.style.transform=`translate(${(s[0]*eb).toFixed(1)}px,${(s[1]*eb).toFixed(1)}px)`; }
+    if(un.t>.8){ bow.style.display='none'; $('#bands').style.display='none'; state=1; setHint('Tear the paper.'); } }
+}
+
+/* ---------- папір: рветься по сліду курсора ---------- */
+const CS=20, cols=Math.ceil(PB.w/CS), rows=Math.ceil(PB.h/CS), inside=new Uint8Array(cols*rows), torn=new Uint8Array(cols*rows); let insideN=0, tornN=0; const cellList=[];
+for(let r=0;r<rows;r++) for(let c=0;c<cols;c++) if(inPoly(PB.x+(c+.5)*CS,PB.y+(r+.5)*CS,G.wrap)){ inside[r*cols+c]=1; insideN++; cellList.push(r*cols+c); }
+cellList.sort(()=>Math.random()-.5); let cellPtr=0, rimDirty=false, travel=0;
+function ragged(cx,cy,r){ const n=11, a=[], b=[]; for(let i=0;i<n;i++){ const an=i/n*6.283+rnd(-.2,.2), rr=r*(.72+.5*Math.random()); a.push([cx+Math.cos(an)*rr,cy+Math.sin(an)*rr]); b.push([cx+Math.cos(an)*(rr*1.1+5),cy+Math.sin(an)*(rr*1.1+5)]); } return [a,b]; }
+function fillPoly(ctx,p){ ctx.beginPath(); ctx.moveTo(p[0][0],p[0][1]); for(let i=1;i<p.length;i++) ctx.lineTo(p[i][0],p[i][1]); ctx.closePath(); ctx.fill(); }
+function stamp(x,y,r){ const lx=x-PB.x, ly=y-PB.y, [hole,edge]=ragged(lx,ly,r);
+  pctx.globalCompositeOperation='destination-out'; pctx.fillStyle='#000'; fillPoly(pctx,hole); pctx.globalCompositeOperation='source-over';
+  hctx.fillStyle='#000'; fillPoly(hctx,hole); rctx.globalCompositeOperation='source-over'; rctx.fillStyle='#f4eee3'; fillPoly(rctx,edge); rimDirty=true;
+  const c0=Math.max(0,Math.floor((lx-r)/CS)), c1=Math.min(cols-1,Math.floor((lx+r)/CS)), r0=Math.max(0,Math.floor((ly-r)/CS)), r1=Math.min(rows-1,Math.floor((ly+r)/CS)), rr=(r*.82)**2;
+  for(let j=r0;j<=r1;j++) for(let i=c0;i<=c1;i++){ const k=j*cols+i; if(inside[k]&&!torn[k]&&((i+.5)*CS-lx)**2+((j+.5)*CS-ly)**2<rr){ torn[k]=1; tornN++; } } }
+function cleanRim(){ rimDirty=false; rctx.globalCompositeOperation='destination-out'; rctx.drawImage(holes,0,0); rctx.globalCompositeOperation='destination-in'; rctx.drawImage(paperOff,0,0); rctx.globalCompositeOperation='source-over'; }
+let tear=null;
+function tearTo(p,t){ const dx=p.x-tear.x, dy=p.y-tear.y, d=Math.hypot(dx,dy); if(d<6) return; const dt=Math.max(.004,t-tear.t), sp=d/dt, r=clamp(40+sp*.012,40,66), n=Math.ceil(d/16), ux=dx/d, uy=dy/d;
+  for(let i=1;i<=n;i++){ const x=tear.x+dx*i/n, y=tear.y+dy*i/n; stamp(x,y,r); travel+=d/n; if(travel>58){ travel=0; spawnScrap(x,y,ux,uy,false); } }
+  snd.tear(clamp(sp/1800,.25,1)); tear.x=p.x; tear.y=p.y; tear.t=t;
+  if(state===1&&tornN/insideN>.42) startFinish(); }
+function startFinish(){ if(state!==1) return; state=1.5; tear=null; }
+function stepFinish(){ let left=3; while(left>0&&cellPtr<cellList.length){ const k=cellList[cellPtr++]; if(torn[k]) continue; const x=PB.x+(k%cols+.5)*CS, y=PB.y+(Math.floor(k/cols)+.5)*CS; stamp(x,y,50); left--;
+      if(Math.random()<.34){ const a=rnd(0,6.283); spawnScrap(x,y,Math.cos(a),Math.sin(a),true); } snd.tear(rnd(.5,1)); }
+  if(cellPtr>=cellList.length){ pctx.clearRect(0,0,PB.w,PB.h); rctx.clearRect(0,0,PB.w,PB.h); rimDirty=false; $('#ring2').style.opacity=0; state=2; snd.chime(); setHint('Tap the card for another wish.'); } }
+
+/* ---------- клапті паперу: злітають і лягають на стіл ---------- */
+const liveCv=$('#live'), lv=liveCv.getContext('2d'), rest=$('#rest').getContext('2d'), scraps=[]; let restN=0, liveDrawn=false;
+function spawnScrap(x,y,dx,dy,big){ if(!inPoly(x,y,G.wrap)) return;
+  const r=big?rnd(34,58):rnd(22,44), n=5+Math.floor(Math.random()*3), pts=[]; for(let i=0;i<n;i++){ const a=i/n*6.283+rnd(-.3,.3), rr=r*rnd(.6,1.1); pts.push([Math.cos(a)*rr,Math.sin(a)*rr]); }
+  let ox=x-G.center[0], oy=y-G.center[1]; const ol=Math.hypot(ox,oy)||1; let vx=dx*.7+ox/ol+rnd(-.5,.5), vy=dy*.7+oy/ol+rnd(-.5,.5); const vl=Math.hypot(vx,vy)||1; vx/=vl; vy/=vl;
+  let d=0; while(d<1500&&inPoly(x+vx*d,y+vy*d,G.wrap)) d+=24; d+=rnd(40,190);
+  const back=Math.random()<.4, k=2*(1+Math.floor(Math.random()*2))+(back?1:0), tx=clamp(x+vx*d,50,W-50); let ty=clamp(y+vy*d,50,H-40);
+  if(ty>H-190&&(tx<580||(tx>760&&tx<1360))) ty=H-190-rnd(0,50);                 // не на підписи
+  scraps.push({x0:x,y0:y,tx,ty,pts,sx:x-PB.x,sy:y-PB.y,r0:rnd(-.4,.4),r1:rnd(-2.6,2.6),t:0,T:rnd(.55,.95),k,back}); }
+function drawScrap(ctx,s,u){ const e=1-Math.pow(1-u,3), x=lerp(s.x0,s.tx,e), y=lerp(s.y0,s.ty,e), z=Math.sin(Math.PI*u), rot=lerp(s.r0,s.r1,e), fy=Math.cos((s.back?Math.PI:0)+(1-e)*(s.k-(s.back?1:0))*Math.PI), sc=1+.3*z, sy=sc*Math.max(.12,Math.abs(fy));
+  const path=()=>{ ctx.beginPath(); ctx.moveTo(s.pts[0][0],s.pts[0][1]); for(let i=1;i<s.pts.length;i++) ctx.lineTo(s.pts[i][0],s.pts[i][1]); ctx.closePath(); };
+  ctx.save(); ctx.translate(x-6-16*z,y+8+22*z); ctx.rotate(rot); ctx.scale(sc,sy); path(); ctx.fillStyle=`rgba(28,9,0,${(.3-.12*z).toFixed(3)})`; ctx.fill(); ctx.restore();   // тінь: сонце справа згори
+  ctx.save(); ctx.translate(x,y); ctx.rotate(rot); ctx.scale(sc,sy); path(); ctx.clip();
+  if(fy>=0) ctx.drawImage(paperOff,-s.sx,-s.sy); else { ctx.fillStyle='#f1ebe0'; ctx.fillRect(-90,-90,180,180); }
+  ctx.restore(); }
+function stepScraps(dt){ if(!scraps.length){ if(liveDrawn){ lv.clearRect(0,0,W,H); liveDrawn=false; } return; }
+  lv.clearRect(0,0,W,H); liveDrawn=true;
+  for(let i=scraps.length-1;i>=0;i--){ const s=scraps[i]; s.t+=dt; const u=s.t/s.T; if(u>=1){ drawScrap(rest,s,1); restN++; scraps.splice(i,1); } else drawScrap(lv,s,u); } }
+
+/* ---------- дотик ---------- */
+const pt=e=>{ const r=stage.getBoundingClientRect(); return {x:(e.clientX-r.left)/scale,y:(e.clientY-r.top)/scale}; };
+let mode=null, hold=null;
+gift.addEventListener('pointerdown',e=>{ const p=pt(e), t=performance.now()/1000; try{ gift.setPointerCapture(e.pointerId); }catch(_){}
+  if(state===0){ if(inBow(p)){ mode='pull'; pull={x0:p.x,y0:p.y,dx:0,dy:0}; fadeTo=1; } else { mode='hold'; hold=p; } }
+  else if(state===1){ mode='tear'; tear={x:p.x,y:p.y,t}; paper.classList.add('torn'); stamp(p.x,p.y,44); snd.tear(.6); }
+  else if(state===2&&inPoly(p.x,p.y,G.card)) nextWish(); });
+gift.addEventListener('pointermove',e=>{ const p=pt(e), t=performance.now()/1000;
+  if(mode==='pull'&&pull){ pull.dx=p.x-pull.x0; pull.dy=p.y-pull.y0; const d=Math.hypot(pull.dx,pull.dy); if(d>70&&fade>=1) untie(pull.dx/d,pull.dy/d); }
+  else if(mode==='tear'&&tear) tearTo(p,t);
+  else { if(state<1.5) shakeMove(p.x,p.y,t); if(mode==='hold'&&hold&&Math.hypot(p.x-hold.x,p.y-hold.y)>60){ hold=null; wig=now; } }
+  gift.style.cursor=state===0?(inBow(p)?(mode==='pull'?'grabbing':'grab'):'default'):state===1?(mode==='tear'?'grabbing':'grab'):state===2&&inPoly(p.x,p.y,G.card)?'pointer':'default'; });
+const up=()=>{ if(mode==='pull'&&state===0) pending=pending||[.76,.65]; mode=null; tear=null; hold=null; };
+gift.addEventListener('pointerup',up); gift.addEventListener('pointercancel',up);
+function act(){ if(state===0){ fadeTo=1; pending=[.76,.65]; } else if(state===1){ paper.classList.add('torn'); startFinish(); } else if(state===2) nextWish(); }
+gift.addEventListener('click',e=>{ if(e.detail===0) act(); });               // з клавіатури
+
+/* ---------- звук: синтезом, без файлів ---------- */
+const snd=(()=>{
+  const SR=48000, VOL=.85, LV={knock:.34,swish:.5,tear:.45,bell:.11,wet:.28};
+  function build(ctx){
+    const comp=ctx.createDynamicsCompressor(); comp.threshold.value=-13; comp.knee.value=10; comp.ratio.value=3.5; comp.attack.value=.003; comp.release.value=.2;
+    const master=ctx.createGain(); master.gain.value=VOL; comp.connect(master); master.connect(ctx.destination);
+    const irN=Math.floor(SR*1.8), ir=ctx.createBuffer(2,irN,SR);
+    for(let ch=0;ch<2;ch++){ const d=ir.getChannelData(ch); let lp=0; for(let i=0;i<irN;i++){ const t=i/irN; lp+=((Math.random()*2-1)*Math.pow(1-t,3)-lp)*(.5-.35*t); d[i]=lp; } }
+    const conv=ctx.createConvolver(), send=ctx.createGain(), wet=ctx.createGain(); conv.buffer=ir; wet.gain.value=LV.wet; send.connect(conv); conv.connect(wet); wet.connect(comp);
+    const nb=ctx.createBuffer(1,SR,SR), nd=nb.getChannelData(0); for(let i=0;i<nd.length;i++) nd[i]=Math.random()*2-1;
+    const biq=(type,f,q=.7)=>{ const n=ctx.createBiquadFilter(); n.type=type; n.frequency.value=f; n.Q.value=q; return n; };
+    return {ctx,comp,send,nb,biq,master}; }
+  function knock(g,t,v){ const c=g.ctx, s=c.createBufferSource(), e=c.createGain(), d=rnd(.022,.045);                 // щось тверде стукає об картон
+    s.buffer=g.nb; e.gain.setValueAtTime(LV.knock*v,t); e.gain.exponentialRampToValueAtTime(.0005,t+d);
+    s.connect(g.biq('bandpass',rnd(650,1500),2.2)).connect(g.biq('lowpass',2400)).connect(e); e.connect(g.comp); s.start(t,rnd(0,.8),d+.02);
+    const o=c.createOscillator(), a=c.createGain(), f=rnd(190,380); o.frequency.setValueAtTime(f,t); o.frequency.exponentialRampToValueAtTime(f*.7,t+.05);
+    a.gain.setValueAtTime(LV.knock*.8*v,t); a.gain.exponentialRampToValueAtTime(.0005,t+.06); o.connect(a); a.connect(g.comp); o.start(t); o.stop(t+.08); }
+  function rattle(g,t,v){ const n=2+Math.floor(Math.random()*3); let tt=t; for(let i=0;i<n;i++){ knock(g,tt,v*rnd(.5,1)); tt+=rnd(.03,.075); } }
+  function swish(g,t){ const c=g.ctx, s=c.createBufferSource(), bp=g.biq('bandpass',1200,.9), e=c.createGain(); s.buffer=g.nb; s.loop=true;                       // шовк ковзає
+    bp.frequency.setValueAtTime(1200,t); bp.frequency.exponentialRampToValueAtTime(4600,t+.38);
+    e.gain.setValueAtTime(.0005,t); e.gain.exponentialRampToValueAtTime(LV.swish,t+.07); e.gain.exponentialRampToValueAtTime(.0005,t+.44); s.connect(bp).connect(e); e.connect(g.comp); e.connect(g.send); s.start(t,rnd(0,.5)); s.stop(t+.5); }
+  function grain(g,t,v){ const c=g.ctx, s=c.createBufferSource(), e=c.createGain(), d=rnd(.014,.05); s.buffer=g.nb;                                               // папір тріщить
+    e.gain.setValueAtTime(LV.tear*v*rnd(.4,1),t); e.gain.exponentialRampToValueAtTime(.0005,t+d);
+    s.connect(g.biq('highpass',1500)).connect(g.biq('bandpass',rnd(2400,6200),rnd(.8,2.5))).connect(e);
+    if(c.createStereoPanner){ const p=c.createStereoPanner(); p.pan.value=rnd(-.5,.5); e.connect(p); p.connect(g.comp); } else e.connect(g.comp); s.start(t,rnd(0,.9),d+.02); }
+  function bell(g,f,t,v){ const c=g.ctx, out=c.createGain(); out.gain.value=LV.bell*v;
+    for(const [k,a,d] of [[1,1,1.9],[2,.3,1],[3,.11,.55],[4.2,.06,.3]]){ const o=c.createOscillator(), e=c.createGain(); o.frequency.value=f*k;
+      e.gain.setValueAtTime(.0001,t); e.gain.exponentialRampToValueAtTime(a,t+.004); e.gain.exponentialRampToValueAtTime(.0004,t+d); o.connect(e); e.connect(out); o.start(t); o.stop(t+d+.05); }
+    out.connect(g.comp); out.connect(g.send); }
+  function chime(g,t){ [587.33,783.99,987.77,1174.66].forEach((f,i)=>bell(g,f,t+i*.085,.85-.08*i)); }
+
+  let ac=null,G_=null,muted=false,lastGrain=0; const btn=$('#sound');
+  const label=()=>{ btn.textContent=!ac?'Tap for sound':muted?'Sound off':'Sound on'; btn.setAttribute('aria-pressed',String(!!ac&&!muted)); };
+  function start(){ if(ac) return; const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; ac=new AC(); G_=build(ac); label(); }
+  const wake=()=>{ start(); if(ac&&ac.state==='suspended'&&!document.hidden) ac.resume(); };
+  const live=()=>G_&&ac.state==='running'&&!muted, T=()=>ac.currentTime+.005;
+  addEventListener('pointerdown',e=>{ if(e.target!==btn) wake(); },true);
+  addEventListener('keydown',wake,true);
+  btn.addEventListener('click',()=>{ if(!ac){ wake(); return; } muted=!muted; G_.master.gain.setTargetAtTime(muted?0:VOL,ac.currentTime,.05); label(); });
+  document.addEventListener('visibilitychange',()=>{ if(ac) document.hidden?ac.suspend():ac.resume(); });
+  async function test(lv){ if(lv) Object.assign(LV,lv); const sec=7, oc=new OfflineAudioContext(2,SR*sec,SR), g=build(oc);
+    rattle(g,.2,1); rattle(g,.45,.8); rattle(g,.7,1); swish(g,1.4); for(let t=2.2;t<4.2;t+=.028) grain(g,t,rnd(.4,1)); chime(g,4.6);
+    const b=await oc.startRendering(), L=b.getChannelData(0), R=b.getChannelData(1), win=SR/2, rms=[]; let peak=0;
+    for(let s=0;s+win<=L.length;s+=win){ let e=0; for(let k=s;k<s+win;k++){ e+=L[k]*L[k]+R[k]*R[k]; const p=Math.max(Math.abs(L[k]),Math.abs(R[k])); if(p>peak) peak=p; } rms.push(Math.round(10*Math.log10(e/(2*win)+1e-12))); }
+    return {rmsDb:rms.join(' '),peakDb:+(20*Math.log10(peak+1e-9)).toFixed(1),state:ac?ac.state:'none'}; }
+  return {rattle:v=>{ if(live()) rattle(G_,T(),v); }, swish:()=>{ if(live()) swish(G_,T()); }, chime:()=>{ if(live()) chime(G_,T()+.15); },
+    tear:v=>{ if(!live()) return; const t=ac.currentTime; if(t-lastGrain<.012) return; lastGrain=t; grain(G_,T(),v); if(Math.random()<.5) grain(G_,T()+rnd(.008,.03),v*.8); }, test };
+})();
+
+/* ---------- розмір і цикл ---------- */
+function fit(){ scale=Math.min(innerWidth/W,innerHeight/H); stage.style.transform=`translate(-50%,-50%) scale(${scale})`; }
+function tick(dt){ now+=dt; stepBow(dt); if(state<2) stepShake(dt); if(state===1.5) stepFinish(); if(rimDirty) cleanRim(); stepScraps(dt); }
+let last=0;
+function frame(ms){ const t=ms/1000, dt=Math.min(.05,t-last||.016); last=t; tick(dt); requestAnimationFrame(frame); }
+// тестовий режим (?debug): прокрутити час уручну, коли вкладка у фоні
+if(location.search.includes('debug')) window.__gift={
+  step(sec){ for(let i=0;i<sec/.016;i++) tick(.016); return this.info(); },
+  info(){ return {state,fade:+fade.toFixed(2),torn:+(tornN/insideN).toFixed(3),flying:scraps.length,landed:restN,shake:+sh.x.toFixed(1),wish:wish.textContent,size:wish.style.fontSize,hint:hintEl.textContent}; },
+  shake(n=4){ for(let i=0;i<n;i++) kick(i%2?1:-1,0,.9); },
+  shakeSim(n=8){ const out=[]; let t=100; shakeMove(900,560,t); for(let i=0;i<n;i++){ for(let k=1;k<=4;k++){ t+=.02; shakeMove(900+(i%2?-1:1)*40*k+(i%2?160:0),560,t); } tick(.016); out.push(+sh.x.toFixed(1)); } return out; }, pull(){ fadeTo=1; pending=[.76,.65]; },
+  tearLine(x0,y0,x1,y1){ if(state!==1) return 'state '+state; paper.classList.add('torn'); tear={x:x0,y:y0,t:0}; const n=Math.ceil(Math.hypot(x1-x0,y1-y0)/40); for(let i=1;i<=n&&tear;i++) tearTo({x:lerp(x0,x1,i/n),y:lerp(y0,y1,i/n)},i*.03); tear=null; return this.info(); },
+  finish(){ paper.classList.add('torn'); startFinish(); }, next(){ wi++; showWish(); }, audio:lv=>snd.test(lv)
+};
+const img=src=>new Promise((ok,bad)=>{ const im=new Image(); im.onload=()=>ok(im); im.onerror=bad; im.src=src; });
+const late=ms=>new Promise(r=>setTimeout(r,ms));
+Promise.all([img('assets/paper-on.webp'),img('assets/paper-off.webp'),Promise.race([$('#plate').decode().catch(()=>{}),late(2500)]),
+  Promise.race([Promise.all(['600 60px "Caveat"','600 22px "Instrument Sans"'].map(f=>document.fonts.load(f).catch(()=>{}))),late(2500)])]).then(a=>{
+  paperOn=a[0]; paperOff=a[1]; drawPaper(); showWish(); fit(); addEventListener('resize',fit);
+  stage.classList.add('ready'); requestAnimationFrame(frame);
+});
+})();
+</script>
+</body>
+</html>
