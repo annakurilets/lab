@@ -226,20 +226,24 @@ const snd=(()=>{
   function drip(g,t,p){ const out=g.pan(p), o=g.ctx.createOscillator(), e=env(g.ctx,t,LV.drip,.05,.003), f=rnd(900,1300); o.frequency.setValueAtTime(f,t); o.frequency.exponentialRampToValueAtTime(f*1.8,t+.045); o.connect(e); e.connect(out); o.start(t); o.stop(t+.08); }
 
   let ac=null,G_=null,muted=false,lastTh=0; const btn=$('#sound');
-  const label=()=>{ btn.textContent=!ac?'Tap for sound':muted?'Sound off':'Sound on'; btn.setAttribute('aria-pressed',String(!!ac&&!muted)); };
-  function start(){ if(ac) return; const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; ac=new AC(); G_=build(ac); label(); }
-  const wake=()=>{ start(); if(ac&&ac.state==='suspended'&&!document.hidden) ac.resume(); };
+  const on=()=>!!ac&&ac.state==='running', held={};
+  const label=()=>{ btn.textContent=!on()?'Tap for sound':muted?'Sound off':'Sound on'; btn.setAttribute('aria-pressed',String(on()&&!muted)); };
+  // палець: браузер дозволяє звук лише коли його відпущено, тож звук першого дотику чекає на цю мить
+  const late=(o,...names)=>{ for(const k of names){ const f=o[k]; o[k]=(...a)=>{ f(...a); if(ac&&!on()&&!muted&&!document.hidden) held[k]=[performance.now(),()=>f(...a)]; }; } return o; };
+  const woke=()=>{ label(); if(on()) for(const k of Object.keys(held)){ const [t,f]=held[k]; delete held[k]; if(performance.now()-t<700) f(); } };
+  function start(){ if(ac) return; const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; ac=new AC(); ac.onstatechange=woke; G_=build(ac); label(); }
+  const wake=()=>{ start(); if(ac&&!on()&&!document.hidden) ac.resume().catch(()=>{}); };
   const live=()=>G_&&ac.state==='running'&&!muted, T=()=>ac.currentTime+.004;
-  addEventListener('pointerdown',e=>{ if(e.target!==btn) wake(); },true); addEventListener('keydown',wake,true);
-  btn.addEventListener('click',()=>{ if(!ac){ wake(); return; } muted=!muted; G_.master.gain.setTargetAtTime(muted?0:VOL,ac.currentTime,.05); label(); });
+  for(const t of ['pointerdown','pointerup','touchend','click']) addEventListener(t,e=>{ if(e.target!==btn) wake(); },true); addEventListener('keydown',wake,true);
+  btn.addEventListener('click',()=>{ if(!on()){ if(muted){ muted=false; G_.master.gain.setTargetAtTime(VOL,ac.currentTime,.05); } wake(); return; } muted=!muted; G_.master.gain.setTargetAtTime(muted?0:VOL,ac.currentTime,.05); label(); });
   document.addEventListener('visibilitychange',()=>{ if(ac) document.hidden?ac.suspend():ac.resume(); });
   async function test(lv){ if(lv) Object.assign(LV,lv); const sec=12, oc=new OfflineAudioContext(2,SR*sec,SR), g=build(oc);
     for(const [t,n,v] of SONG) if(t<7) ring(g,t+.05,SCALE[n],v,0); ice.forEach((k,i)=>ring(g,8+i*.06,SCALE[k.note],.6,0)); crack(g,9.6,0,.7); shatter(g,10,0,.7); for(let i=0;i<4;i++) thump(g,10.2+i*.08,.7,0); drip(g,11,0); drip(g,11.4,0);
     const b=await oc.startRendering(), L=b.getChannelData(0), R=b.getChannelData(1), win=SR/2, rms=[]; let peak=0;
     for(let s=0;s+win<=L.length;s+=win){ let e=0; for(let k=s;k<s+win;k++){ e+=L[k]*L[k]+R[k]*R[k]; const p=Math.max(Math.abs(L[k]),Math.abs(R[k])); if(p>peak) peak=p; } rms.push(Math.round(10*Math.log10(e/(2*win)+1e-12))); }
     return {rmsDb:rms.join(' '),peakDb:+(20*Math.log10(peak+1e-9)).toFixed(1),state:ac?ac.state:'none'}; }
-  return {ring:(f,v,p)=>{ if(live()) ring(G_,T(),f,v,p); }, crack:(p,s)=>{ if(live()) crack(G_,T(),p,s); }, shatter:(p,s)=>{ if(live()) shatter(G_,T(),p,s); },
-    thump:(v,p)=>{ if(!live()||ac.currentTime-lastTh<.03) return; lastTh=ac.currentTime; thump(G_,T(),v,p); }, drip:p=>{ if(live()) drip(G_,T(),p); }, test };
+  return late({ring:(f,v,p)=>{ if(live()) ring(G_,T(),f,v,p); }, crack:(p,s)=>{ if(live()) crack(G_,T(),p,s); }, shatter:(p,s)=>{ if(live()) shatter(G_,T(),p,s); },
+    thump:(v,p)=>{ if(!live()||ac.currentTime-lastTh<.03) return; lastTh=ac.currentTime; thump(G_,T(),v,p); }, drip:p=>{ if(live()) drip(G_,T(),p); }, test },'ring','crack','shatter');
 })();
 
 /* ---------- розмір і цикл ---------- */

@@ -304,13 +304,17 @@ const snd=(()=>{
   function chime(g,t){ bell(g,783.99,t,.9); bell(g,1174.66,t+.11,.8); }
 
   let ac=null,G_=null,muted=false,lastT=0,flowLv=0; const btn=$('#sound');
-  const label=()=>{ btn.textContent=!ac?'Tap for sound':muted?'Sound off':'Sound on'; btn.setAttribute('aria-pressed',String(!!ac&&!muted)); };
-  function start(){ if(ac) return; const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; ac=new AC(); G_=build(ac); label(); }
-  const wake=()=>{ start(); if(ac&&ac.state==='suspended'&&!document.hidden) ac.resume(); };
+  const on=()=>!!ac&&ac.state==='running', held={};
+  const label=()=>{ btn.textContent=!on()?'Tap for sound':muted?'Sound off':'Sound on'; btn.setAttribute('aria-pressed',String(on()&&!muted)); };
+  // палець: браузер дозволяє звук лише коли його відпущено, тож звук першого дотику чекає на цю мить
+  const late=(o,...names)=>{ for(const k of names){ const f=o[k]; o[k]=(...a)=>{ f(...a); if(ac&&!on()&&!muted&&!document.hidden) held[k]=[performance.now(),()=>f(...a)]; }; } return o; };
+  const woke=()=>{ label(); if(on()) for(const k of Object.keys(held)){ const [t,f]=held[k]; delete held[k]; if(performance.now()-t<700) f(); } };
+  function start(){ if(ac) return; const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return; ac=new AC(); ac.onstatechange=woke; G_=build(ac); label(); }
+  const wake=()=>{ start(); if(ac&&!on()&&!document.hidden) ac.resume().catch(()=>{}); };
   const live=()=>G_&&ac.state==='running'&&!muted, T=()=>ac.currentTime+.005;
-  addEventListener('pointerdown',e=>{ if(e.target!==btn) wake(); },true);
+  for(const t of ['pointerdown','pointerup','touchend','click']) addEventListener(t,e=>{ if(e.target!==btn) wake(); },true);
   addEventListener('keydown',wake,true);
-  btn.addEventListener('click',()=>{ if(!ac){ wake(); return; } muted=!muted; G_.master.gain.setTargetAtTime(muted?0:VOL,ac.currentTime,.05); label(); });
+  btn.addEventListener('click',()=>{ if(!on()){ if(muted){ muted=false; G_.master.gain.setTargetAtTime(VOL,ac.currentTime,.05); } wake(); return; } muted=!muted; G_.master.gain.setTargetAtTime(muted?0:VOL,ac.currentTime,.05); label(); });
   document.addEventListener('visibilitychange',()=>{ if(ac) document.hidden?ac.suspend():ac.resume(); });
   async function test(lv){ if(lv) Object.assign(LV,lv); const sec=8, oc=new OfflineAudioContext(2,SR*sec,SR), g=build(oc);
     g.sqG.gain.setValueAtTime(0,0); g.sqG.gain.setTargetAtTime(LV.squeeze,.2,.05); g.sqG.gain.setTargetAtTime(LV.squeeze*.45,1,.05); g.sqG.gain.setTargetAtTime(0,1.8,.05);
@@ -319,9 +323,9 @@ const snd=(()=>{
     const b=await oc.startRendering(), L=b.getChannelData(0), R=b.getChannelData(1), win=SR/2, rms=[]; let peak=0;
     for(let s=0;s+win<=L.length;s+=win){ let e=0; for(let k=s;k<s+win;k++){ e+=L[k]*L[k]+R[k]*R[k]; const p=Math.max(Math.abs(L[k]),Math.abs(R[k])); if(p>peak) peak=p; } rms.push(Math.round(10*Math.log10(e/(2*win)+1e-12))); }
     return {rmsDb:rms.join(' '),peakDb:+(20*Math.log10(peak+1e-9)).toFixed(1),state:ac?ac.state:'none'}; }
-  return {plop:()=>{ if(live()) plop(G_,T()); }, scoop:p=>{ if(live()) scoop(G_,T(),p); }, rustle:()=>{ if(live()) rustle(G_,T()); }, wipe:()=>{ if(live()) wipe(G_,T()); }, chime:()=>{ if(live()) chime(G_,T()+.05); },
+  return late({plop:()=>{ if(live()) plop(G_,T()); }, scoop:p=>{ if(live()) scoop(G_,T(),p); }, rustle:()=>{ if(live()) rustle(G_,T()); }, wipe:()=>{ if(live()) wipe(G_,T()); }, chime:()=>{ if(live()) chime(G_,T()+.05); },
     tick:(v,p,soft)=>{ if(!live()) return; const t=ac.currentTime; if(t-lastT<.014) return; lastT=t; tick(G_,T(),v,p,soft); },
-    flow:v=>{ if(!G_) return; if(Math.abs(v-flowLv)<.02&&v>0) return; flowLv=v; if(ac.state==='running'){ G_.sqG.gain.setTargetAtTime(v*LV.squeeze,ac.currentTime,.06); G_.sqF.frequency.setTargetAtTime(480+260*v,ac.currentTime,.1); } }, test };
+    flow:v=>{ if(!G_) return; if(Math.abs(v-flowLv)<.02&&v>0) return; flowLv=v; if(ac.state==='running'){ G_.sqG.gain.setTargetAtTime(v*LV.squeeze,ac.currentTime,.06); G_.sqF.frequency.setTargetAtTime(480+260*v,ac.currentTime,.1); } }, test },'plop','scoop','rustle','wipe','chime');
 })();
 
 /* ---------- розмір і цикл ---------- */
