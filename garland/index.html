@@ -11,7 +11,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#0d0a08}
 body::before{content:"";position:fixed;inset:-80px;background:url(assets/plate.webp) center/cover;filter:blur(48px) brightness(.5) saturate(.8)}
-#stage{position:absolute;left:50%;top:50%;width:1456px;height:816px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;opacity:0;transition:opacity .8s ease;color:#f5ead4;font-family:"Instrument Sans",system-ui,sans-serif}
+#stage{position:fixed;left:50%;top:50%;width:1456px;height:816px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;opacity:0;transition:opacity .8s ease;color:#f5ead4;font-family:"Instrument Sans",system-ui,sans-serif}
 #stage.ready{opacity:1}
 #stage>*{position:absolute}
 #plate,#light{left:0;top:0;width:1456px;height:816px;display:block;pointer-events:none}
@@ -190,7 +190,7 @@ const snd=(()=>{
 })();
 
 /* ---------- розмір і цикл ---------- */
-function fit(){ scale=Math.min(innerWidth/W,innerHeight/H); stage.style.transform=`translate(-50%,-50%) scale(${scale})`; }
+function fit(){ scale=Math.min(document.documentElement.clientWidth/W,document.documentElement.clientHeight/H); stage.style.transform=`translate(-50%,-50%) scale(${scale})`; }
 function tick(dt){
   now+=dt; tm+=dt; if(mode===SONG) stepSong();
   for(let i=0;i<N;i++){

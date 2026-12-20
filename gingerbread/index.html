@@ -11,7 +11,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:#120a05}
 #bg{position:fixed;left:-80px;top:-80px;width:calc(100% + 160px);height:calc(100% + 160px);object-fit:cover;filter:blur(48px) brightness(.45) saturate(.85);pointer-events:none}
-#stage{position:absolute;left:50%;top:50%;width:2000px;height:1120px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;opacity:0;transition:opacity .8s ease;cursor:none}
+#stage{position:fixed;left:50%;top:50%;width:2000px;height:1120px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;opacity:0;transition:opacity .8s ease;cursor:none}
 #stage.ready{opacity:1}
 #stage>*{position:absolute}
 
@@ -325,7 +325,7 @@ const snd=(()=>{
 })();
 
 /* ---------- розмір і цикл ---------- */
-function fit(){ scale=Math.min(innerWidth/W,innerHeight/H); stage.style.transform=`translate(-50%,-50%) scale(${scale})`; }
+function fit(){ scale=Math.min(document.documentElement.clientWidth/W,document.documentElement.clientHeight/H); stage.style.transform=`translate(-50%,-50%) scale(${scale})`; }
 function tick(dt){ now+=dt; stepStroke(dt); flush(); stepParts(dt); stepSwitch(dt); stepWipe(dt); stepFlash(); stepTool(dt);
   snd.flow(st.on&&onCookie(st.nx,st.ny)?(st.hold>0&&st.r>=RHOLD?0:.4+.6*Math.min(1,st.v/900)):0); }
 let last=0;
